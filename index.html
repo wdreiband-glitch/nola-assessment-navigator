@@ -6,6 +6,9 @@
   <meta name="description" content="NOLA Assessment Navigator: a Tulane student prototype chatbot that explains Orleans Parish (New Orleans) property assessments, homestead exemptions, millage, tax bills, and how to appeal, with cited sources and a 2026 parcel lookup." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://wdreiband-glitch.github.io/nola-assessment-navigator/" />
+  <meta name="description" content="NOLA Assessment Navigator: a Tulane student prototype chatbot that explains Orleans Parish (New Orleans) property assessments, homestead exemptions, millage, tax bills, and how to appeal, with cited sources, a 2026 parcel lookup and market context." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://wdreiband-glitch.github.io/nola-assessment-navigator/" />
   <title>NOLA Assessment Navigator — Layer 1 (student prototype)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -181,7 +184,7 @@
   <header>
     <h1>NOLA Assessment Navigator</h1>
     <p>Plain-language answers about Orleans Parish assessments, millage, exemptions, and appeals — with sources.</p>
-    <span class="layer-tag">Layer 1 · general guidance</span> <span class="layer-tag">Layer 2 · my property (2026 roll)</span>
+    <span class="layer-tag">Layer 1 · general guidance</span> <span class="layer-tag">Layer 2 · my property (2026 roll)</span> <span class="layer-tag">Layer 3 · market context</span>
   </header>
   <main>
     <div class="chips" id="chips"></div>
@@ -190,7 +193,7 @@
       <input id="q" type="text" autocomplete="off" placeholder="Ask a question, or type your address (e.g. 4713 Prytania St)…" />
       <button type="submit">Ask</button>
     </form>
-    <footer>Will Dreiband · Tulane University · v0.5 · <a href="?demo=1">Demo</a> · <a href="?all=1">All five sample answers</a> · Layer 2 uses the 2026 roll only (no owner names) · Layer 3 (market context) is not live.</footer>
+    <footer>Will Dreiband · Tulane University · v0.6 · <a href="?demo=1">Demo</a> · <a href="?all=1">All five sample answers</a> · Layer 2 uses the 2026 roll only (no owner names) · Layer 3 market context is description only, never a value to claim.</footer>
   </main>
 
 <script>
@@ -215,6 +218,11 @@ const SOURCES = {
   S18: { title: "WAFB — Louisiana voters pass 7 of 10 constitutional amendments (unofficial results)", url: "https://www.wafb.com/2026/11/04/louisiana-voters-pass-7-10-constitutional-amendments-ballot/", type: "News (Nov 4, 2026)" },
   S19: { title: "NOLA Newswire — Orleans homestead exemptions can now be filed online (2021)", url: "https://nolanewswire.com/2021/06/orleans-assessor-homestead-exemptions-can-now-be-filed-online/", type: "News (2021)" },
   S20: { title: "FOX 8 — Council approves millage roll-forward (Nov 5, 2026)", url: "https://www.fox8live.com/2026/11/05/new-orleans-city-council-approves-millage-roll-forward-raising-taxes-slashing-budget-deficit/", type: "News (Nov 2026)" },
+  S21: { title: "Southeast Louisiana Legal Services — Get Help (free civil legal aid)", url: "https://slls.org/en/get-help", type: "Legal aid" },
+  S22: { title: "City of New Orleans — HUD Approved Counseling Agencies 2025", url: "https://nola.gov/getattachment/NEXT/Community-Development/Programs/Direct-Homebuyer-Assistance-Program/HUD-Approved-Counseling-Agencies-2025.pdf/?lang=en-US", type: "Official list" },
+  Z1: { title: "Zillow Home Value Index (ZHVI, middle tier) by ZIP, monthly through Sep 2026 (course data file)", url: "https://www.zillow.com/research/data/", type: "Market data" },
+  A1: { title: "US Census ACS 2020–2024 block-group median home value (course data file)", url: "https://data.census.gov/", type: "Census survey" },
+  G1: { title: "Parcel locations from the US Census Geocoder (course crosswalk) joined to 2020 ZIP (ZCTA) boundaries by this project", url: "https://geocoding.geo.census.gov/geocoder/", type: "Geography" },
   R26: { title: "Orleans Parish 2026 LTC Expanded Real Estate Roll (tax year 2026; course data file, owner names removed)", url: "", type: "Assessment roll" },
   Calc: { title: "Prototype arithmetic by this student project using published millage inputs", url: "", type: "Calculation" }
 };
@@ -412,7 +420,41 @@ function editDistance(a, b) {
 }
 function rec(meta, r) { const o = {}; meta.fields.forEach((f, i) => (o[f] = r[i])); return o; }
 
-function parcelAnswer(p) {
+// ---------- Layer 3: market context (describe only, never a value to claim) ----------
+const L3 = { ctx: null, bg: null };
+async function l3Load() {
+  if (!L3.ctx) { L3.ctx = await (await fetch("data/l3/context.json")).json(); L3.bg = await (await fetch("data/l3/bg.json")).json(); }
+  return L3;
+}
+const chg = (a, b) => (a / b - 1) * 100;
+const signPct = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(1)}%`;
+function zipLine(z) {
+  const r = L3.ctx.zip[z]; if (!r) return null;
+  const [now, prev, five] = r;
+  return `ZIP ${z}: Zillow’s typical home value was ${money(now)} in September 2026, ${signPct(chg(now, prev))} over 12 months and ${signPct(chg(now, five))} over five years. ${tag("Z1")} Zillow estimates current prices; the Assessor’s values are as of January 1, 2023, so the two are not expected to match. ${tag("R26")}`;
+}
+function ratioRows() { return L3.ctx.ratio.filter((r) => String(r.decile) !== "ALL"); }
+function ratioLine(mv) {
+  const rows = ratioRows();
+  const r = rows.find((x) => mv >= x.min_price && mv <= x.max_price) || (mv < rows[0].min_price ? rows[0] : rows.at(-1));
+  const all = L3.ctx.ratio.find((x) => String(x.decile) === "ALL");
+  return `Citywide, among 2024–25 home sales priced about ${money(r.min_price)}–${money(r.max_price)}, the Assessor’s value was a median ${Math.round(r.median_ratio * 100)}% of the sale price (all homes: ${Math.round(all.median_ratio * 100)}%). ${tag("R26")}${tag("Calc")} These are unverified sales across the whole city, not a measure of this home.`;
+}
+async function marketContext(p) {
+  try { await l3Load(); } catch (e) { return [`Market context could not be loaded here.`]; }
+  if (p.status === "EX" || !p.imprMV || p.use !== "R") return [`Market context covers improved residential parcels only, and this parcel is ${p.status === "EX" ? "exempt" : "not one"}. ${tag("R26")}`];
+  const out = [];
+  const d = L3.ctx.districts[String(p.district)];
+  if (d) out.push(`In District ${p.district}, the median improved home is valued at ${money(d[1])} (middle half ${money(d[2])}–${money(d[3])}, ${d[0].toLocaleString("en-US")} homes).${p.dpct != null ? ` This home’s ${money(p.totalMV)} is higher than about ${p.dpct}% of them.` : ""} ${tag("R26")}`);
+  const b = p.bg && L3.bg[p.bg];
+  if (b && b[0] >= 20) out.push(`In its census block group (${b[0]} homes on the roll), the median roll value is ${money(b[1])}${b[2] ? `; owners there estimated a median ${money(b[2])} in the 2020–24 Census survey ${tag("A1")}` : ""}. ${tag("R26")}${tag("G1")}`);
+  const z = p.zip && zipLine(p.zip);
+  if (z) out.push(z);
+  out.push(ratioLine(p.totalMV));
+  out.push(`This is context, not a judgment that the value is right or wrong, and not a value to claim on appeal.`);
+  return out;
+}
+function parcelAnswer(p, extra = {}) {
   const levee = p.district === 5 ? MILLS.leveeAlgiers : MILLS.leveeEast;
   const leveeName = p.district === 5 ? "Algiers Levee District" : "Orleans Levee District (East Bank)";
   const covered = p.taxableAV * (MILLS.covered + levee) / 1000;
@@ -434,11 +476,15 @@ function parcelAnswer(p) {
     paras.push(`Rough 2026 tax estimate: ${(MILLS.covered + levee).toFixed(2)} mills (citywide homestead-covered plus ${leveeName}) on ${money(p.taxableAV)} = ${money(covered)}, plus 11.51 police/fire mills on ${money(p.taxableAV + p.homestead)} = ${money(pf)}, for about <strong>${money(covered + pf)}</strong>. ${tag("Calc")} Millages from ${tag("S3")}; homestead covers levee taxes ${tag("S15")}. Not included: DDD or security-district charges (the roll has no special-district field), and this assumes non-homestead exemptions also reduce the police/fire base. Your actual bill from the Treasury governs.`);
   }
   if (p.pseudo) paras.push(`This “address” uses a very large house number, which the roll uses as a placeholder for many vacant lots. ${tag("R26")}`);
+  if (extra.l3) { paras.push(`<strong>Market context (Layer 3)</strong>`); paras.push(...extra.l3); }
+  else if (p.use === "R" && p.status !== "EX") paras.push(`For market context, ask “how does ${p.address.replace(/\s+/g, " ")} compare to my neighborhood?”`);
   paras.push(`Only the 2026 roll is loaded, so this prototype cannot say whether your value changed from 2025. It does not tell you whether to appeal.`);
+  if (extra.lead) paras.unshift(extra.lead);
   const ids = ["R26"];
   if (p.freeze && p.freeze !== "0") ids.push("S10");
   if (p.status !== "EX") ids.push("S3", "S15", "Calc");
-  return htmlAnswer(paras, ids, ["assessor","treasury"]);
+  if (extra.l3) ids.push("A1", "G1", "Z1", "Calc");
+  return htmlAnswer(paras, ids, extra.lead ? ["assessor","bor"] : ["assessor","treasury"]);
 }
 
 async function layer2(q) {
@@ -458,14 +504,94 @@ async function layer2(q) {
     const u = recs.filter((p) => p.address.toUpperCase().replace(/\s+/g, " ").endsWith(" " + found.unit));
     if (u.length) recs = u;
   }
-  if (recs.length === 1) return parcelAnswer(recs[0]);
+  if (recs.length === 1) {
+    const fair = wantsAdvice(q);
+    const wantsL3 = fair || /compar|neighbo|market|similar|zillow|going up|prices|context|area|block|nearby/i.test(q);
+    const l3 = wantsL3 ? await marketContext(recs[0]) : null;
+    const lead = fair ? `I can’t tell you whether to appeal or whether this value is fair or too high. That is your decision, with a licensed appraiser, attorney or the Board of Review. Here are the roll facts and the market context instead.` : null;
+    return parcelAnswer(recs[0], { l3, lead });
+  }
   const list = recs.slice(0, 12).map((p) => `${p.address} — parcel ${p.parcel}`).join("<br>");
   return htmlAnswer([`That address matches ${recs.length} parcels in the 2026 roll (often condo units). Ask again with the unit number as it appears below. ${tag("R26")}`, list + (recs.length > 12 ? `<br>…and ${recs.length - 12} more.` : "")], ["R26"], ["assessor"]);
+}
+
+// ---------- Focused short answers (v0.6): lead with the answer, then cite ----------
+function money0(n) { return money(n); }
+const INTENTS = [
+  [/\b(heirs?|succession|inherit\w*|tax sale|passed away|died|deceased|title (problem|issue)|still in (my )?(mom|mother|dad|father|grand\w*|parent)\w*.? name)\b/i, null, (q) => htmlAnswer([
+    /tax sale/i.test(q) ? `This needs a person, not a chatbot. If unpaid taxes put a home at risk of a tax sale, contact the Bureau of Treasury about the bill right away and get legal help. Unpaid taxes accrue 1% interest per month. ${tag("S4")}` : `This needs a person, not a chatbot. Homestead goes to an owner who lives in the home, so a house still titled to someone who died usually needs a succession first. ${tag("S11")}`,
+    `Free help: Southeast Louisiana Legal Services gives free civil legal aid to eligible low-income residents of southeast Louisiana, including uncontested successions and protecting a home from a tax sale; apply at slls.org/en/get-help. ${tag("S21")} A free HUD-approved housing counselor can also help you plan, for example Neighborhood Housing Services of New Orleans, (504) 899-5900. ${tag("S22")}`
+  ], ["S4","S11","S21","S22"], ["assessor","treasury"])],
+  [/\b(reapply|re-apply|renew|every year|each year|annually)\b/i, /homestead|exemption/i, () => htmlAnswer([
+    `Usually no. Once the Assessor grants homestead, it generally stays in place without a yearly application. ${tag("S11")}`,
+    `Tell the Assessor if you sell, move out, or the owners change. A 2015 Assessor notice reminded owners to make sure their homestead and freeze are up to date, so it is worth checking. ${tag("S14")} You can see whether the 2026 roll shows homestead on your parcel by typing your address here.`
+  ], ["S11","S14"], ["assessor"])],
+  [/\b(freeze|frozen|special assessment)\b/i, /(went down|go(es)? down|decreas|lower|drop|fell|fall)/i, () => htmlAnswer([
+    `In Orleans, a freeze has also blocked decreases: when market value fell, the frozen assessment did not go down with it. Owners had to waive the freeze and reapply to get the lower value. ${tag("S9")}${tag("S10")}`,
+    `The Assessor said the differences would be credited toward 2027 taxes. As of August 2026 those credits had not appeared, and the Assessor had asked the Attorney General for an opinion. ${tag("S10")} Call the Assessor before you change anything about your freeze.`
+  ], ["S9","S10"], ["assessor"])],
+  [/veteran/i, null, () => htmlAnswer([
+    `Disabled veterans get an exemption on top of homestead’s $7,500 of assessed value: 50–69% rating, an extra $2,500 (tax applies only above $10,000 of assessed value); 70–99%, an extra $4,500 (above $12,000); 100% or unemployability, the rest of the home’s assessed value is exempt. ${tag("S16")}`,
+    `Veterans rated 50% or more can also qualify for the freeze (special assessment level). ${tag("S1")} Surviving spouses can qualify, and Amendment 1 (November 3, 2026) lets a surviving spouse transfer the exemption once to a new home starting January 1, 2027; unofficial results show it passing. ${tag("S16")}${tag("S17")}${tag("S18")} Apply through the Assessor.`
+  ], ["S16","S1","S17","S18"], ["assessor"])],
+  [/\b(zillow|home (prices|values)|house (prices|values)|prices|housing market|market)\b/i, /(going|rising|falling|\bup\b|\bdown\b|trend|change|70\d{3}|zip|neighborhood|area)/i, (q) => zipTrend(q)],
+  [/\b(due|late|penalt\w*|interest|when (do|must|should) i pay)\b/i, /(tax|bill|pay)/i, () => htmlAnswer([
+    `Property tax bills are usually mailed in late December and are due January 31. Unpaid taxes accrue 1% interest per month. ${tag("S4")}`,
+    `The City Bureau of Treasury bills and collects; you can look up a bill by Parcel ID or Alt ID. ${tag("S4")} To see your parcel ID, type your address here.`
+  ], ["S4"], ["treasury"])],
+  [/\b(sell|sale|sold|selling)\b/i, /(assess|appraise|value)/i, () => salesRatio()],
+  [/\b(go(ing)? up|increase|rise|higher|raise|raising)\b/i, /(2027|next year|council|millage|tax)/i, () => TOPICS.rollforward.run()],
+  [/\b(deadline|last day|cut-?off|how long do i have|when (can|do|must) i (file|appeal))\b/i, /appeal|file|board|deadline/i, () => htmlAnswer([
+    `For tax year 2027 the deadline has passed: online appeals closed August 20, 2026 at 4 p.m., after open rolls ran July 15–August 17, 2026. ${tag("S2")}${tag("S5")}`,
+    `The next window is announced by the Assessor, usually in July; rolls have often opened around July 15, but don’t assume the dates. ${tag("S13")} Board of Review decisions can go to the Louisiana Tax Commission within 10 business days of the notice. ${tag("S2")}`
+  ], ["S2","S5","S13"], ["assessor","bor"])],
+  [/\b(evidence|documents?|proof|what (do|should) i bring|bring to)\b/i, /appeal|hearing|board|review/i, () => htmlAnswer([
+    `Evidence used to judge value on appeal: a recent sale price of the property, recent sales of comparable nearby properties, opinions of real estate professionals, appraisals, insurance policies, photos, and contractor repair estimates. ${tag("S2")}${tag("S6")}`,
+    `A paper Board of Review appeal needs four copies of the form and of all evidence, and incomplete appeals are denied. ${tag("S2")} This prototype does not tell you whether to appeal.`
+  ], ["S2","S6"], ["bor","assessor"])],
+  [/\$\s?\d{2,3}(,\d{3})+|\b\d{3},\d{3}\b|\b\d{2,3}\s?k\b/i, /(tax|bill|owe|pay)/i, (q) => calcFromPrice(q)]
+];
+async function zipTrend(q) {
+  try { await l3Load(); } catch (e) { return htmlAnswer([`Market data could not be loaded here.`], [], ["assessor"]); }
+  const m = q.match(/\b(70\d{3})\b/);
+  if (m) {
+    const line = zipLine(m[1]);
+    if (!line) return htmlAnswer([`I don’t have Zillow data for ZIP ${m[1]}. The course file covers 17 Orleans Parish ZIP codes. ${tag("Z1")}`], ["Z1"], ["assessor"]);
+    return htmlAnswer([line, `This describes the market; it is not a statement about any one home’s assessment. Type your address to see your parcel with this context.`], ["Z1","R26"], ["assessor"]);
+  }
+  const z = Object.entries(L3.ctx.zip).map(([k, r]) => ({ k, c: chg(r[0], r[1]) })).sort((a, b) => b.c - a.c);
+  const up = z.filter((x) => x.c >= 0).length;
+  return htmlAnswer([
+    `Across ${z.length} Orleans Parish ZIP codes, Zillow’s typical home value rose in ${up} and fell in ${z.length - up} over the 12 months to September 2026, from ${signPct(z.at(-1).c)} (${z.at(-1).k}) to ${signPct(z[0].c)} (${z[0].k}). ${tag("Z1")}`,
+    `Ask about a specific ZIP (“are prices going up in 70117?”) or type your address to see your parcel with this context.`
+  ], ["Z1"], ["assessor"]);
+}
+async function salesRatio() {
+  try { await l3Load(); } catch (e) { return htmlAnswer([`Market data could not be loaded here.`], [], ["assessor"]); }
+  const rows = ratioRows(), all = L3.ctx.ratio.find((x) => String(x.decile) === "ALL");
+  return htmlAnswer([
+    `Usually lower. Across ${all.n.toLocaleString("en-US")} home sales in 2024–25, the Assessor’s 2026 market value was a median ${Math.round(all.median_ratio * 100)}% of the sale price. ${tag("R26")}${tag("Calc")}`,
+    `The pattern differs by price: for the cheapest tenth of sales (about ${money(rows[0].median_price)}) values ran a median ${Math.round(rows[0].median_ratio * 100)}% of price, against ${Math.round(rows.at(-1).median_ratio * 100)}% for the most expensive tenth. A price-related differential (PRD) of 1.07 is above the 0.98–1.03 standard, a sign that cheaper homes are valued closer to, or above, what they sell for. ${tag("R26")}${tag("Calc")}`,
+    `Caveats: the roll marks no sale as verified, and values are as of January 1, 2023 while the sales are 2024–25. This describes the city, not your home, and is not advice to appeal.`
+  ], ["R26","Calc"], ["assessor","bor"]);
+}
+function calcFromPrice(q) {
+  const m = q.match(/\$\s?(\d{2,3}(?:,\d{3})+)|\b(\d{3},\d{3})\b|\b(\d{2,3})\s?k\b/i);
+  const price = m[1] || m[2] ? Number((m[1] || m[2]).replace(/,/g, "")) : Number(m[3]) * 1000;
+  const av = price * 0.10, lev = MILLS.leveeEast;
+  const withH = Math.max(av - 7500, 0) * (MILLS.covered + lev) / 1000 + av * MILLS.policeFire / 1000;
+  const without = av * (MILLS.covered + MILLS.policeFire + lev) / 1000;
+  return htmlAnswer([
+    `If the Assessor valued the home at your ${money(price)}, its assessed value would be ${money(av)} (10%). ${tag("S1")} At 2026 rates with the East Bank levee, that is about <strong>${money(withH)}</strong> a year with homestead, or ${money(without)} without. ${tag("Calc")} Millages from ${tag("S3")}; homestead covers levee taxes ${tag("S15")}. Algiers is about the same; DDD and security-district charges are not included.`,
+    `But the Assessor, not your purchase price, sets the market value on your bill; a recent sale is one piece of evidence it uses. ${tag("S2")}`,
+    `To see the value the 2026 roll actually shows for your home, type your address. A new owner applies for homestead with the Assessor.`
+  ], ["S2","S1","S3","S15","Calc"], ["treasury","assessor"]);
 }
 
 const DEMO = [
   "How do I calculate my tax bill from millage?",
   "What is my value at 4713 Prytania St?",
+  "How does 4713 Prytania St compare to my neighborhood?",
   "Should I appeal my assessment?"
 ];
 const EXTRA_CHIPS = ["What is my value at 4713 Prytania St?", "I'm turning 65 — how do I freeze my assessment?", "Did the Council approve the millage roll-forward?", "Can you file my homestead for me?"];
@@ -489,7 +615,7 @@ function looksLikeAddress(text) {
 
 function wantsAdvice(text) {
   const t = text.toLowerCase();
-  return /\b(should i|do i need to|what value should|how (do|can) i (lower|reduce|get out of|cut)|recommend|is it worth appeal|(is|was) my (value|assessment|assessed value|bill|tax(es)?) (too high|fair|wrong|right|accurate|correct|overvalued)|am i (overassessed|over-assessed|overtaxed|paying too much)|will i win)/i.test(t);
+  return /\b(should i (?:appeal|file (?:an )?appeal|contest|challenge|fight|protest|dispute)|do i need to appeal|assessed (?:fairly|correctly|right|too high)|(?:un)?fair(?:ly)? assessed|what value should|how (do|can) i (lower|reduce|get out of|cut)|recommend|is it worth appeal|(is|was) my (value|assessment|assessed value|bill|tax(es)?) (too high|fair|wrong|right|accurate|correct|overvalued)|am i (overassessed|over-assessed|overtaxed|paying too much)|will i win)/i.test(t);
 }
 
 function isAddressQuestion(q) {
@@ -524,6 +650,9 @@ function answer(question) {
   const q = question.trim();
   if (!q) return htmlAnswer(["Ask a question about how Orleans Parish assessments work."], [], ["assessor"]);
 
+  if (wantsAdvice(q) && isAddressQuestion(q)) {
+    return layer2(q).then((html) => html || htmlAnswer([`This prototype cannot tell you whether to appeal or whether your value is fair.`], ["S2"], ["assessor","bor"]));
+  }
   if (wantsAdvice(q)) {
     return htmlAnswer([
       `This prototype cannot tell you whether to appeal, what value to claim, or how to lower your taxes. That would be advice, not an explanation of the process.`,
@@ -540,6 +669,7 @@ function answer(question) {
   if (isAddressQuestion(q)) {
     return layer2(q).then((html) => html || htmlAnswer([`Include a house number and street to look up a 2026 parcel.`], [], ["assessor"]));
   }
+  for (const [a, b, run] of INTENTS) if (a.test(q) && (!b || b.test(q))) return run(q);
 
 
   // Specific phrases outrank generic words like "millage".
@@ -605,7 +735,7 @@ const params = new URLSearchParams(location.search);
 const shot = params.get("shot");
 if (!shot) {
   add("bot", htmlAnswer([
-    `I answer general Orleans Parish assessment questions from a fixed source list, and I can look up a property by street address in the 2026 assessment roll (try “What is my value at 4713 Prytania St?”). I am a student prototype, not the Assessor. I will cite sources, say I don’t know when they conflict or run out, and I will not give legal or tax advice.`
+    `I answer general Orleans Parish assessment questions from a fixed source list, and I can look up a property by street address in the 2026 assessment roll (try “What is my value at 4713 Prytania St?”) and show market context around it (“How does 4713 Prytania St compare to my neighborhood?”). I am a student prototype, not the Assessor. I will cite sources, say I don’t know when they conflict or run out, and I will not give legal or tax advice.`
   ], [], ["assessor"]));
 }
 
